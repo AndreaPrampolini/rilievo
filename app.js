@@ -63,22 +63,25 @@ const VISTE = {
   },
   async nuovo() {
     testa("Nuovo rilievo", "", () => vai("home"));
-    const elenco = (await DB.get("kv", "elenco"))?.pratiche || [], cfg = await DB.get("kv", "config") || {};
-    let scelta = null;
-    const cod = el("input", { id: "cod", placeholder: "es. 2027-0001", inputmode: "numeric", autocomplete: "off" }), tit = el("input", { id: "tit", placeholder: "es. Capannone, piano terra" }), aut = el("input", { id: "aut", value: cfg.autore || "", placeholder: "Il tuo nome", autocomplete: "off" }), soci = (await DB.get("kv", "elenco"))?.diario?.soci || []; aut.setAttribute("list", "soci");
-    const cerca = el("input", { id: "cerca", placeholder: "Codice, nome o cliente", autocomplete: "off" }), ris = el("ul", { cls: "lista" });
-    const gia = el("div"); const iniziati = async pr => { gia.replaceChildren(); if (!pr.cartella) return; const base = "/" + pr.cartella.replace(/^\/+|\/+$/g, "") + "/toolbox/rilievo"; let l; try { l = await rpc("files/list_folder", { path: base }); } catch (e) { return; }
-      const rr = []; for (const d of l.entries.filter(x => x[".tag"] === "folder")) try { rr.push([d.name, JSON.parse(await (await scarica(base + "/" + d.name + "/rilievo.json")).text())]); } catch (e) { } if (!rr.length || scelta !== pr) return;
-      gia.replaceChildren(el("h2", {}, "Già iniziati in questa pratica"), el("ul", { cls: "lista" }, rr.map(([c, r]) => el("li", {}, el("button", { onclick: async () => { try { foglio(el("p", {}, "Scarico il rilievo…")); if (!await DB.get("rilievi", r.id)) await DB.put("rilievi", { id: r.id, titolo: r.titolo, creato: r.creato, modificato: adesso(), autore: aut.value.trim(), cartella: c, pratica: { id: pr.id, codice: pr.codice || pr.id, nome: pr.nome || "", cliente: pr.cliente || "", cartella: pr.cartella } }); await carica(r.id); await sincronizza(() => {}); await apri(r.id); } catch (e) { errore(e); } } }, el("span", {}, el("b", {}, r.titolo), el("small", {}, "Apri e continua"))))))); };
-    const disegna = () => { const q = cerca.value.toLowerCase(); ris.replaceChildren(...elenco.filter(v => v.pratica.stato !== "Chiusa" && (!q || [v.pratica.id, v.pratica.nome, v.pratica.cliente].join(" ").toLowerCase().includes(q))).slice(0, 8).map(v => el("li", {}, el("button", { onclick: () => { scelta = v.pratica; iniziati(v.pratica); cerca.value = v.pratica.id + " " + v.pratica.nome; ris.replaceChildren(); if (!tit.value) tit.value = v.pratica.nome; } }, el("span", {}, el("b", {}, v.pratica.id + " · " + v.pratica.nome), el("small", {}, v.pratica.cliente || "")))))); };
-    cerca.oninput = () => { scelta = null; disegna(); };
-    $("#corpo").append(el("div", { cls: "pad" }, elenco.length ? [campo("Pratica dal Gestionale", cerca), ris, gia] : [el("p", { cls: "muto" }, "Collegando Dropbox nelle impostazioni si sceglie la pratica dall'elenco del Gestionale."), campo("Codice pratica", cod)],
-      campo("Titolo del rilievo", tit), campo("Chi rileva", aut), el("datalist", { id: "soci" }, soci.map(x => el("option", { value: typeof x === "string" ? x : x?.nome || "" }))),
+    const cfg = await DB.get("kv", "config") || {}, soci = (await DB.get("kv", "elenco"))?.diario?.soci || []; let scelta = null;
+    const tit = el("input", { id: "tit", placeholder: "es. Capannone, piano terra" }), aut = el("input", { id: "aut", value: cfg.autore || "", placeholder: "Il tuo nome", autocomplete: "off" }); aut.setAttribute("list", "soci");
+    const gia = el("div"); const iniziati = async pr => { gia.replaceChildren(); if (!pr || !pr.cartella) return; const base = "/" + pr.cartella.replace(/^\/+|\/+$/g, "") + "/toolbox/rilievo"; let l; try { l = await rpc("files/list_folder", { path: base }); } catch (e) { return; }
+      const rr = []; for (const d of l.entries.filter(x => x[".tag"] === "folder")) try { const r = JSON.parse(await (await scarica(base + "/" + d.name + "/rilievo.json")).text()); if (!r.spostato) rr.push([d.name, r]); } catch (e) { } if (!rr.length || scelta !== pr) return;
+      gia.replaceChildren(el("h2", {}, "Già iniziati in questa pratica"), el("ul", { cls: "lista" }, rr.map(([c, r]) => el("li", {}, el("button", { onclick: async () => { try { foglio(el("p", {}, "Scarico il rilievo…")); if (!await DB.get("rilievi", r.id)) await DB.put("rilievi", { id: r.id, titolo: r.titolo, creato: r.creato, modificato: adesso(), autore: aut.value.trim(), cartella: c, pratica: soloPratica(pr) }); await carica(r.id); await sincronizza(() => {}); await apri(r.id); } catch (e) { errore(e); } } }, el("span", {}, el("b", {}, r.titolo), el("small", {}, "Apri e continua"))))))); };
+    const sp = await selettore(pr => { const prima = scelta; scelta = pr; iniziati(pr); if (pr && (!tit.value || tit.value === prima?.nome)) tit.value = pr.nome || ""; });
+    $("#corpo").append(el("div", { cls: "pad" }, sp.nodo, gia, campo("Titolo del rilievo", tit), campo("Chi rileva", aut), el("datalist", { id: "soci" }, soci.map(x => el("option", { value: typeof x === "string" ? x : x?.nome || "" }))),
       el("button", { cls: "b p l", onclick: async () => {
-        const c = cod.value.trim(); if (!tit.value.trim()) return avviso("Scrivi un titolo per il rilievo."); if (!aut.value.trim()) return avviso("Scrivi chi rileva."); if (elenco.length && !scelta && cerca.value) return avviso("Scegli la pratica dall'elenco oppure lascia vuoto il campo.");
-        if (c && !/^\d{4}-\d{4}$/.test(c)) return avviso("Il codice pratica ha la forma AAAA-NNNN, per esempio 2027-0001.");
-        const p = scelta || { id: c || null, codice: c }, r = { id: RIL.nuovoId("ri"), titolo: tit.value.trim(), autore: aut.value.trim(), creato: adesso(), modificato: adesso(), pratica: { id: p.id || null, codice: p.codice || p.id || "", nome: p.nome || "", cliente: p.cliente || "", cartella: p.cartella || "" } };
-        r.cartella = RIL.cartellaRilievo(r); await DB.put("rilievi", r); await DB.put("kv", { ...cfg, autore: aut.value }, "config"); navigator.storage?.persist?.(); await apri(r.id); } }, "Crea il rilievo"))); disegna(); if (!elenco.length) ris.remove();
+        if (!tit.value.trim()) return avviso("Scrivi un titolo per il rilievo."); if (!aut.value.trim()) return avviso("Scrivi chi rileva."); const pr = sp.valore(); if (pr === undefined) return;
+        const r = { id: RIL.nuovoId("ri"), titolo: tit.value.trim(), autore: aut.value.trim(), creato: adesso(), modificato: adesso(), pratica: soloPratica(pr) };
+        r.cartella = RIL.cartellaRilievo(r); await DB.put("rilievi", r); await DB.put("kv", { ...cfg, autore: aut.value }, "config"); navigator.storage?.persist?.(); await apri(r.id); } }, "Crea il rilievo")));
+  },
+  async pratica() {
+    testa("Pratica del rilievo", S.r.titolo, () => vai("invio")); const ora = S.r.pratica; let scelta = null;
+    const b = el("button", { cls: "b p l", id: "assegna", onclick: async () => { const pr = sp.valore(); if (pr === undefined) return; if (!pr) return avviso("Scegli una pratica."); if (pr.id && pr.id === ora.id && (pr.cartella || "") === (ora.cartella || "")) return vai("invio");
+      const inviato = await giaInviato(); if (!await domanda("Assegnare «" + S.r.titolo + "» alla pratica " + (pr.codice || pr.id) + (pr.nome ? " · " + pr.nome : "") + "?" + (inviato && ora.cartella ? " La cartella del rilievo su Dropbox viene spostata dalla pratica " + ora.codice + " a questa." : ""), ora.codice ? "Cambia pratica" : "Assegna pratica")) return;
+      try { foglio(el("p", {}, "Assegno la pratica…")); await cambiaPratica(pr); vai("invio"); await avviso("Il rilievo ora è nella pratica " + S.r.pratica.codice + "." + (inviato ? "" : " Al prossimo invio andrà nella sua cartella.")); } catch (e) { errore(e); } } }, ora.codice ? "Cambia pratica" : "Assegna pratica");
+    const sp = await selettore(pr => { scelta = pr; });
+    $("#corpo").append(el("div", { cls: "pad" }, el("p", {}, "Adesso: ", el("b", {}, ora.codice || "nessuna pratica"), ora.nome ? " · " + ora.nome : ""), sp.nodo, b));
   },
   async pianta() {
     testa(S.r.titolo, S.r.pratica.codice, () => vai("home"));
@@ -114,7 +117,8 @@ const VISTE = {
     testa(S.r.titolo, S.r.pratica.codice, () => vai("home"));
     const n = await contaDaInviare(S.r.id), dbx = await DB.get("kv", "dropbox"), sp = await navigator.storage?.estimate?.() || {}, pers = await navigator.storage?.persisted?.(), p = el("div", { cls: "pad" }), esito = el("div", { "aria-live": "polite" }), bar = el("progress", { hidden: true, max: 1, value: 0 });
     const vis = S.fo.filter(f => !f.eliminata);
-    p.append(el("h2", {}, "Sul telefono"), el("p", {}, vis.length + " foto, " + S.og.filter(o => !o.eliminato).length + " oggetti, " + S.pl.length + " planimetrie."),
+    p.append(el("h2", {}, "Pratica"), el("ul", { cls: "lista" }, el("li", {}, el("button", { id: "cambiapratica", onclick: () => vai("pratica") }, el("span", {}, el("b", {}, S.r.pratica.codice || "Nessuna pratica"), el("small", {}, S.r.pratica.nome || "Si può assegnare anche adesso")), el("span", { style: "flex:none;color:var(--acc);font-weight:600" }, S.r.pratica.codice ? "Cambia" : "Assegna")))),
+      el("h2", {}, "Sul telefono"), el("p", {}, vis.length + " foto, " + S.og.filter(o => !o.eliminato).length + " oggetti, " + S.pl.length + " planimetrie."),
       el("div", { cls: "avv " + (n.foto + n.dati ? "" : "ok") }, n.foto + n.dati ? "Da inviare: " + n.foto + " foto e " + n.dati + " dati." : "Tutto inviato e controllato."),
       !pers && el("div", { cls: "avv" }, "Il telefono non garantisce la conservazione a lungo termine: invia il rilievo a fine giornata."),
       sp.quota ? el("p", { cls: "muto" }, "Spazio usato: " + (sp.usage / 1e6).toFixed(0) + " MB su circa " + (sp.quota / 1e9).toFixed(0) + " GB disponibili.") : null,
@@ -139,6 +143,25 @@ const VISTE = {
       ...campo("3. Incolla qui il codice mostrato da Dropbox", c), el("button", { cls: "b p l", onclick: async () => { try { await collega(k.value.trim(), c.value.trim()); vai("imposta"); } catch (x) { errore(x); } } }, "Collega"));
   }
 };
+const soloPratica = p => ({ id: p?.id || null, codice: p?.codice || p?.id || "", nome: p?.nome || "", cliente: p?.cliente || "", cartella: p?.cartella || "" });
+const piega = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** scelta della pratica dall'elenco del Gestionale; senza elenco si scrive il codice a mano */
+async function selettore(cambia) {
+  let el0 = await DB.get("kv", "elenco"), scelta = null; const nodo = el("div");
+  if (!el0) { const cod = el("input", { id: "cod", placeholder: "es. 2027-0001", inputmode: "numeric", autocomplete: "off" }); nodo.append(el("p", { cls: "muto" }, "Collegando Dropbox nelle impostazioni si sceglie la pratica dall'elenco del Gestionale."), ...campo("Codice pratica", cod));
+    return { nodo, valore() { const c = cod.value.trim(); if (!c) return null; if (!/^\d{4}-\d{4}$/.test(c)) { avviso("Il codice pratica ha la forma AAAA-NNNN, per esempio 2027-0001."); return undefined; } return { id: c, codice: c }; } }; }
+  const cerca = el("input", { id: "cerca", placeholder: "Codice, nome, cliente o indirizzo", autocomplete: "off", type: "search" }), stato = el("select", { id: "stato-pr", "aria-label": "Stato delle pratiche" }), ris = el("ul", { cls: "lista", id: "pratiche" }), info = el("p", { cls: "muto", id: "info-elenco" });
+  const disegna = () => { const q = piega(cerca.value).split(/\s+/).filter(Boolean), tutte = el0.pratiche.map(v => v.pratica).filter(Boolean).sort((a, b) => String(b.id).localeCompare(String(a.id))), stati = [...new Set(tutte.map(p => p.stato).filter(Boolean))], sc = stato.value;
+    stato.replaceChildren(el("option", { value: "" }, "Tutti gli stati (" + tutte.length + ")"), ...stati.map(x => el("option", { value: x, selected: x === sc }, x + " (" + tutte.filter(p => p.stato === x).length + ")")));
+    const rr = tutte.filter(p => (!sc || p.stato === sc) && q.every(t => piega([p.id, p.codice, p.nome, p.cliente, p.indirizzoCantiere].join(" ")).includes(t)));
+    ris.replaceChildren(...rr.map(p => el("li", {}, el("button", { onclick: () => scegli(p) }, el("span", {}, el("b", {}, p.id + " · " + p.nome), el("small", {}, [p.cliente, p.stato].filter(Boolean).join(" · "))))))); if (!rr.length) ris.append(el("li", { style: "padding:14px" }, "Nessuna pratica corrisponde."));
+    info.textContent = rr.length + " di " + tutte.length + " pratiche. Elenco del Gestionale del " + (el0.esportato ? ORA(el0.esportato) : "data ignota") + ": contiene le pratiche non chiuse."; };
+  const scegli = p => { scelta = p; nodo.replaceChildren(p ? el("div", {}, el("label", { cls: "c" }, "Pratica scelta"), el("ul", { cls: "lista" }, el("li", {}, el("button", { onclick: () => scegli(null) }, el("span", {}, el("b", {}, p.id + " · " + p.nome), el("small", {}, p.cliente || "")), el("span", { style: "flex:none;color:var(--acc);font-weight:600" }, "Cambia"))))) : el("div", {}, campo("Pratica dal Gestionale", cerca), el("div", { style: "margin:8px 0" }, stato), info, ris)); if (!p) disegna(); cambia(p); };
+  stato.style.cssText = "width:100%;min-height:44px;border:1px solid var(--riga);border-radius:10px;background:var(--carta);padding:6px 10px"; ris.style.cssText = "max-height:46dvh;overflow:auto"; cerca.oninput = disegna; stato.onchange = disegna; scegli(null);
+  if (await DB.get("kv", "dropbox") && navigator.onLine) scaricaElenco().then(e => { el0 = e; if (!scelta && nodo.isConnected) disegna(); }).catch(() => {});
+  return { nodo, valore() { if (!scelta && cerca.value.trim()) { avviso("Tocca la pratica nell'elenco, oppure svuota la ricerca."); return undefined; } return scelta; } };
+}
+const giaInviato = async () => !!S.r.revScheda || (await Promise.all(["planimetrie", "oggetti", "foto"].map(st => DB.tutti(st, S.r.id)))).flat().some(v => v.rev);
 async function apri(id) { S.plId = null; await carica(id); return vai("pianta"); }
 let sospeso = null;
 /** salva poco dopo l'ultima battuta, e subito se l'app va in secondo piano */
@@ -239,7 +262,7 @@ const json = v => new Blob([JSON.stringify(pulito(v), null, 1)], { type: "applic
 const est = m => ({ "image/png": "png", "image/heic": "heic", "image/heif": "heic", "image/webp": "webp" })[m] || "jpg";
 const DIR = { planimetrie: "planimetrie", oggetti: "oggetti", foto: "foto" };
 const nomeImg = (st, v) => DIR[st] + "/" + v.id + "." + est(v.mime);
-const schedaRilievo = () => json({ formato: "toolbox-rilievo-campo", versione: 1, app: RIL.VERSIONE, ...S.r });
+const schedaRilievo = () => { const { revScheda, schedaCambiata, ...r } = S.r; return json({ formato: "toolbox-rilievo-campo", versione: 1, app: RIL.VERSIONE, ...r }); };
 async function pacchetto(avanza) {
   const file = [{ nome: S.r.cartella + "/rilievo.json", blob: schedaRilievo() }];
   for (const st of ["planimetrie", "oggetti", "foto"]) for (const v of await DB.tutti(st, S.r.id)) { file.push({ nome: S.r.cartella + "/" + DIR[st] + "/" + v.id + ".json", blob: json(v) }); if (st !== "oggetti") { const b = await DB.get("file", v.id); if (b) file.push({ nome: S.r.cartella + "/" + nomeImg(st, v), blob: b }); } }
@@ -276,18 +299,37 @@ const scarica = async p => (await dbx("https://content.dropboxapi.com/2/files/do
 /** carica e controlla che Dropbox abbia ricevuto esattamente gli stessi byte */
 async function manda(p, blob, rev) { const r = await (await dbx("https://content.dropboxapi.com/2/files/upload", { headers: { "Dropbox-API-Arg": arg({ path: p, mode: rev === "nuovo" ? "add" : rev ? { ".tag": "update", update: rev } : "overwrite", autorename: false, mute: true, strict_conflict: rev === "nuovo" }), "Content-Type": "application/octet-stream" }, body: blob })).json(); if (r.content_hash !== await RIL.improntaDropbox(blob)) throw new Error("un file è arrivato incompleto."); return r; }
 async function scaricaElenco() { let e; for (const p of ["/Intertecnica/Toolbox/elenco-pratiche.json", "/Toolbox/elenco-pratiche.json"]) { try { e = JSON.parse(await (await scarica(p)).text()); break; } catch (x) { if (x.stato !== 409) throw x; } } if (!e || !Array.isArray(e.pratiche)) throw new Error("non trovo Intertecnica/Toolbox/elenco-pratiche.json."); await DB.put("kv", e, "elenco"); return e; }
-function baseDropbox() { const c = S.r.pratica.cartella; return c ? "/" + c.replace(/^\/+|\/+$/g, "") + "/toolbox/rilievo/" + S.r.cartella : null; }
-async function sincronizza(avanza) {
+function baseDropbox(pr = S.r.pratica) { const c = pr.cartella; return c ? "/" + c.replace(/^\/+|\/+$/g, "") + "/toolbox/rilievo/" + S.r.cartella : null; }
+/** cambia la pratica; se il rilievo è già su Dropbox ne sposta la cartella e lascia nella vecchia un rimando per l'altro telefono e il PC */
+async function cambiaPratica(pr) {
+  const nuova = soloPratica(pr), da = baseDropbox(), a = baseDropbox(nuova);
+  if (da && da !== a && await giaInviato()) {
+    if (!a) throw new Error("questa pratica non ha una cartella nel Gestionale: il rilievo già inviato resta dov'è.");
+    const crea = async p => { try { await rpc("files/create_folder_v2", { path: p, autorename: false }); } catch (e) { if (e.stato !== 409) throw e; } }, c = a.split("/toolbox/")[0]; await crea(c + "/toolbox"); await crea(c + "/toolbox/rilievo");
+    const sposta = (x, y) => rpc("files/move_v2", { from_path: x, to_path: y, autorename: false });
+    let c0 = true; try { await rpc("files/get_metadata", { path: da }); } catch (e) { if (e.stato !== 409) throw e; c0 = false; }
+    if (c0) { let occupata = true; try { await rpc("files/get_metadata", { path: a }); } catch (e) { if (e.stato !== 409) throw e; occupata = false; } if (occupata) await sposta(a, a + "_precedente_" + Date.now().toString(36)); await sposta(da, a); }
+    S.r.pratica = nuova; S.r.schedaCambiata = true; S.r.modificato = adesso(); await DB.put("rilievi", S.r);
+    await manda(a + "/rilievo.json", schedaRilievo()).then(async r => { S.r.revScheda = r.rev; S.r.schedaCambiata = false; await DB.put("rilievi", S.r); });
+    const { revScheda, schedaCambiata, ...r } = S.r; await manda(da + "/rilievo.json", json({ formato: "toolbox-rilievo-campo", versione: 1, ...r, spostato: nuova })); return;
+  }
+  S.r.pratica = nuova; S.r.schedaCambiata = true; S.r.modificato = adesso(); await DB.put("rilievi", S.r);
+}
+async function sincronizza(avanza, giro = 0) {
   const base = baseDropbox(); if (!base) throw new Error("il rilievo non è collegato a una pratica dell'elenco del Gestionale. Usa il pacchetto.");
   const rem = new Map(); let inviati = 0, ricevuti = 0, conflitti = 0;
   try { let l = await rpc("files/list_folder", { path: base, recursive: true, limit: 2000 }); for (;;) { l.entries.forEach(e => e[".tag"] === "file" && rem.set(e.path_lower, e)); if (!l.has_more) break; l = await rpc("files/list_folder/continue", { cursor: l.cursor }); } } catch (e) { if (e.stato !== 409) throw e; }
   const la = n => rem.get((base + "/" + n).toLowerCase());
-  if (!la("rilievo.json")) await manda(base + "/rilievo.json", schedaRilievo());
+  const sch = la("rilievo.json");
+  if (sch && sch.rev !== S.r.revScheda && !S.r.schedaCambiata) { const x = JSON.parse(await (await scarica(sch.id)).text());
+    if (x.spostato && x.spostato.cartella) { if (giro > 4) throw new Error("la pratica del rilievo non è chiara: riassegnala da «Pratica»."); S.r.pratica = soloPratica(x.spostato); S.r.revScheda = null; await DB.put("rilievi", S.r); return sincronizza(avanza, giro + 1); }
+    S.r.revScheda = sch.rev; await DB.put("rilievi", S.r); }
+  if (!sch || S.r.schedaCambiata) { S.r.revScheda = (await manda(base + "/rilievo.json", schedaRilievo())).rev; S.r.schedaCambiata = false; await DB.put("rilievi", S.r); }
   // 1. novità scritte da altri (secondo telefono o PC)
   for (const st of ["planimetrie", "oggetti", "foto"]) { const miei = new Map((await DB.tutti(st, S.r.id)).map(v => [v.id, v]));
     for (const e of rem.values()) { const m = e.path_lower.match(new RegExp("/" + DIR[st] + "/([a-z]{2}-[a-z0-9]+)\\.json$")); if (!m) continue; const mio = miei.get(m[1]); if (mio && mio.rev === e.rev) continue;
       const v = JSON.parse(await (await scarica(e.id)).text()); v.rilievo = S.r.id; if (v.id !== m[1] || (st === "oggetti" && !RIL.TIPO[v.tipo])) continue;
-      if (mio && daInviare(mio)) { if (JSON.stringify(pulito(mio)) !== JSON.stringify(pulito(v))) { await manda(base + "/conflitti/" + v.id + "_" + e.rev + ".json", json(v)); conflitti++; } mio.rev = e.rev; await DB.put(st, mio); continue; }
+      if (mio && daInviare(mio)) { if (v.ver !== mio.inviato && JSON.stringify(pulito(mio)) !== JSON.stringify(pulito(v))) { await manda(base + "/conflitti/" + v.id + "_" + e.rev + ".json", json(v)); conflitti++; } mio.rev = e.rev; await DB.put(st, mio); continue; }
       v.rev = e.rev; v.inviato = v.ver; if (mio?.mini) v.mini = mio.mini;
       if (st === "planimetrie" && !mio) { const im = la(nomeImg(st, v)); if (!im) continue; await DB.conFile(st, v, await scarica(im.id)); } else { if (st === "foto" && !mio) { v.remota = true; v.revFile = "remoto"; } else if (mio) { v.revFile = mio.revFile; v.remota = mio.remota; } await DB.put(st, v); }   // delle foto altrui si tiene solo la scheda
       ricevuti++; } }

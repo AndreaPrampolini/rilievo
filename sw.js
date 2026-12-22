@@ -1,6 +1,6 @@
 /* Copia dell'app nel telefono: si apre anche senza rete. V cambia da sola a ogni versione (build.py).
    I file stanno in IndexedDB e non nella Cache del browser, perché altre app dello stesso indirizzo potrebbero svuotarla. */
-const V = "rilievo-0.1-4ee3e788", FILE = ["index.html", "app.js", "comune.js", "manifest.webmanifest", "icona-180.png", "icona-512.png", "pdf.min.mjs", "pdf.worker.min.mjs"];
+const V = "rilievo-0.2-a56ea021", FILE = ["index.html", "app.js", "comune.js", "manifest.webmanifest", "icona-180.png", "icona-512.png", "pdf.min.mjs", "pdf.worker.min.mjs"];
 let db;
 const apri = () => db ||= new Promise((ok, no) => { const r = indexedDB.open("rilievo-app", 1); r.onupgradeneeded = () => r.result.createObjectStore("file"); r.onsuccess = () => ok(r.result); r.onerror = () => { db = null; no(r.error); }; });
 const op = async (modo, f) => { const d = await apri(); return new Promise((ok, no) => { const t = d.transaction("file", modo), r = f(t.objectStore("file")); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); }); };

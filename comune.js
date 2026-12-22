@@ -1,7 +1,7 @@
 /* Rilievo: parte comune a telefono e PC (tipologie, id, nitidezza, zip, DXF). */
 (function (root) {
 "use strict";
-const VERSIONE = "0.1";
+const VERSIONE = "0.2";
 
 /* ---------- tipologie ----------
    layer e colore ACI seguono lo standard CAD dello studio; «daConfermare» = layer non presente nello standard */
